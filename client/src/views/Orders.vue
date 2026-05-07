@@ -5,6 +5,57 @@
       <p>{{ t('orders.description') }}</p>
     </div>
 
+    <!-- Submitted Restocking Orders -->
+    <div v-if="restockingOrders.length > 0" class="card restocking-card">
+      <div class="card-header">
+        <h3 class="card-title">
+          Submitted Restocking Orders
+          <span class="restocking-badge">{{ restockingOrders.length }}</span>
+        </h3>
+      </div>
+      <div class="table-container">
+        <table class="orders-table restocking-table">
+          <thead>
+            <tr>
+              <th class="col-order-number">Order Number</th>
+              <th class="col-items">Items</th>
+              <th class="col-status">Status</th>
+              <th class="col-date">Order Date</th>
+              <th class="col-date">
+                Expected Delivery
+                <span class="lead-time-note">(7-day lead time)</span>
+              </th>
+              <th class="col-value">Total Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="order in restockingOrders" :key="order.id">
+              <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
+              <td class="col-items">
+                <details class="items-details">
+                  <summary class="items-summary">
+                    {{ order.items.length }} item{{ order.items.length !== 1 ? 's' : '' }}
+                  </summary>
+                  <div class="items-dropdown">
+                    <div v-for="item in order.items" :key="item.sku" class="item-entry">
+                      <span class="item-name">{{ item.name }}</span>
+                      <span class="item-meta">Qty: {{ item.quantity }} @ {{ currencySymbol }}{{ item.unit_cost }}</span>
+                    </div>
+                  </div>
+                </details>
+              </td>
+              <td class="col-status">
+                <span class="badge warning">{{ order.status }}</span>
+              </td>
+              <td class="col-date">{{ formatDate(order.order_date) }}</td>
+              <td class="col-date">{{ formatDate(order.expected_delivery) }}</td>
+              <td class="col-value"><strong>{{ currencySymbol }}{{ order.total_value.toLocaleString() }}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <div v-if="loading" class="loading">{{ t('common.loading') }}</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else>
@@ -79,7 +130,7 @@
 </template>
 
 <script>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
@@ -95,6 +146,7 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+    const restockingOrders = ref([])
 
     // Use shared filters
     const {
@@ -121,6 +173,15 @@ export default {
         error.value = 'Failed to load orders: ' + err.message
       } finally {
         loading.value = false
+      }
+    }
+
+    const loadRestockingOrders = async () => {
+      try {
+        const fetched = await api.getRestockingOrders()
+        restockingOrders.value = fetched
+      } catch (err) {
+        console.error('Failed to load restocking orders:', err)
       }
     }
 
@@ -153,13 +214,27 @@ export default {
       })
     }
 
-    onMounted(loadOrders)
+    let restockingPollInterval = null
+
+    onMounted(() => {
+      loadOrders()
+      loadRestockingOrders()
+      restockingPollInterval = setInterval(loadRestockingOrders, 5000)
+    })
+
+    onUnmounted(() => {
+      if (restockingPollInterval !== null) {
+        clearInterval(restockingPollInterval)
+        restockingPollInterval = null
+      }
+    })
 
     return {
       t,
       loading,
       error,
       orders,
+      restockingOrders,
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
@@ -275,5 +350,38 @@ export default {
 .item-meta {
   font-size: 0.813rem;
   color: #64748b;
+}
+
+/* Restocking section */
+.restocking-card {
+  margin-bottom: 1.5rem;
+}
+
+.restocking-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  margin-left: 0.625rem;
+  vertical-align: middle;
+}
+
+.lead-time-note {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #94a3b8;
+  margin-left: 0.375rem;
+}
+
+.restocking-table {
+  table-layout: fixed;
 }
 </style>
